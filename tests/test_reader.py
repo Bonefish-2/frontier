@@ -55,6 +55,16 @@ class ReaderTest(unittest.TestCase):
         self.assertTrue(page.get_by_role('link', name='@vasuman').is_visible())
         self.assertTrue(page.evaluate('document.documentElement.scrollWidth <= innerWidth'))
 
+    def test_sources_explains_incomplete_x_coverage(self):
+        note = 'No cited post found for @vasuman. They may have <b>posted</b>.'
+        with TemporaryDirectory() as folder:
+            path = Path(folder) / 'frontier.html'
+            x = dict(name='X', category='X', count=2, error=None, note=note)
+            publish(path, [ARTICLE], [STATUS, x], NOW, 24)
+            self.page.goto(path.as_uri())
+            self.page.get_by_role('button', name='Sources', exact=True).click()
+            self.assertTrue(self.page.get_by_text('2 posts imported. ' + note).is_visible())
+
     def test_find_stories_in_a_previous_edition(self):
         page = self.page
         with TemporaryDirectory() as d:
