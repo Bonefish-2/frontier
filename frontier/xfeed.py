@@ -25,14 +25,15 @@ def _valid_handles(handles):
     )
 
 
-def collect_x(handles: list[str], token: str, now: datetime) -> tuple[list[dict], dict]:
+def collect_x(handles: list[str], token: str, now: datetime, hours: int = 24) -> tuple[list[dict], dict]:
     status = {"name": "X", "category": "X", "count": 0, "error": None}
     if not _valid_handles(handles) or len(handles) > 20:
         return [], {**status, "error": "Choose 1–20 valid X handles."}
     if not isinstance(token, str) or not re.fullmatch(r"[!-~]+", token):
         return [], {**status, "error": "An X bearer token is required."}
     names = [name.removeprefix("@") for name in handles]
-    start = now.astimezone(timezone.utc) - timedelta(days=1)
+    # Recent Search refuses a start more than seven days back, so stay an hour inside that.
+    start = now.astimezone(timezone.utc) - timedelta(hours=min(hours, 167))
     authors = " OR ".join(f"from:{name}" for name in names)
     params = urlencode({
         "query": f"({authors}) -is:retweet -is:reply",
@@ -53,7 +54,10 @@ def collect_x(handles: list[str], token: str, now: datetime) -> tuple[list[dict]
         if not result.get("errors") and result.get("meta", {}).get("result_count") == 0:
             return [], status
         stories = _stories(result, {n.lower() for n in names}, start, now)
-        return stories, {**status, "count": len(stories)}
+        status["count"] = len(stories)
+        if len(result["data"]) >= 25 and result.get("meta", {}).get("next_token"):
+            status["note"] = "Read the newest 25 posts only. Older ones in this window were left out."
+        return stories, status
     except (OSError, http.client.HTTPException):
         return [], {**status, "error": "Could not reach X search."}
     except (ValueError, KeyError, TypeError, AttributeError, RecursionError, OverflowError):
@@ -91,8 +95,11 @@ def _story(author, post_id, text, date):
     }
 
 
-def import_x(data: dict, handles: list[str]) -> tuple[list[dict], dict]:
-    """Normalize a locally supplied Agent Reach export. Never fetch its links."""
+def import_x(data: dict, handles: list[str], now: datetime = None, hours: int = 24) -> tuple[list[dict], dict]:
+    """Normalize a locally supplied Agent Reach export. Never fetch its links.
+
+    With `now`, keep only posts from the last `hours` hours. The status note names silent accounts.
+    """
     status = {"name": "X", "category": "X", "count": 0, "error": None}
     if not _valid_handles(handles):
         return [], {**status, "error": "Choose valid X handles."}
@@ -100,22 +107,34 @@ def import_x(data: dict, handles: list[str]) -> tuple[list[dict], dict]:
             and isinstance(data.get("items"), list)):
         return [], {**status, "error": "Invalid or failed X export."}
     allowed = {h.removeprefix("@").lower() for h in handles}
-    stories = []
+    stories = {}
     for item in data["items"]:
         try:
             match = re.fullmatch(
-                r"https://(?:x|twitter)\.com/([A-Za-z0-9_]{1,15})/status/([0-9]+)/?(?:[?#].*)?",
+                r"https://(?:x|twitter)\.com/([A-Za-z0-9_]{1,15})/status/([0-9]{1,19})/?(?:[?#].*)?",
                 item["url"],
             )
             if not match or match[1].lower() not in allowed:
                 continue
-            date = datetime.fromisoformat(item["published_at"].replace("Z", "+00:00"))
+            date = _made(match[2]) or datetime.fromisoformat(item["published_at"].replace("Z", "+00:00"))
             text = " ".join(item["text"].split())
-            if text and date.tzinfo is not None:
-                stories.append(_story(*match.groups(), text, date))
+            if not text or date.tzinfo is None:
+                continue
+            if now is None or now - timedelta(hours=hours) < date <= now:
+                stories.setdefault(match[2], _story(*match.groups(), text, date))
         except (TypeError, KeyError, ValueError, AttributeError, OverflowError):
             continue
-    return stories, {**status, "count": len(stories)}
+    stories = list(stories.values())
+    silent = _silent(handles, stories)
+    note = {"note": f"No recent post imported for {silent}. They may have posted."} if silent else {}
+    return stories, {**status, "count": len(stories), **note}
+
+
+def _silent(handles, stories):
+    """Name the watched accounts that have no story, or return an empty string."""
+    seen = {story["source"].lower() for story in stories}
+    names = [name for name in ("@" + h.removeprefix("@") for h in handles) if name.lower() not in seen]
+    return ", ".join(names[:5]) + (f" and {len(names) - 5} more" if len(names) > 5 else "")
 
 
 _CITED = re.compile(rb"https?://(?:www\.|mobile\.)?(?:x|twitter)\.com/([A-Za-z0-9_]{1,15})/status/([0-9]{1,19})(?![0-9])")
@@ -161,11 +180,9 @@ def collect_cited(pages, handles, now, hours=24, cache=None):
         return [], {**status, "error": "Could not read posts from X's embed service."}
     unread = len(links) - len(posts)
     notes = [f"{unread} cited post{'s' * (unread > 1)} could not be read."] if unread else []
-    seen = {story["source"][1:].lower() for story in stories}
-    missing = ["@" + h.removeprefix("@") for h in handles if h.removeprefix("@").lower() not in seen]
-    if missing:
-        names = ", ".join(missing[:5]) + (f" and {len(missing) - 5} more" if len(missing) > 5 else "")
-        notes.append(f"No cited post found for {names}. They may have posted.")
+    silent = _silent(handles, stories)
+    if silent:
+        notes.append(f"No cited post found for {silent}. They may have posted.")
     return stories, {**status, "count": len(stories), **({"note": " ".join(notes)} if notes else {})}
 
 

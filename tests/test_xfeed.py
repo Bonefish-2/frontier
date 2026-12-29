@@ -59,6 +59,25 @@ class XFeedTest(unittest.TestCase):
         articles, status = collect_x(["OpenAI"], "dummy", self.now)
         self.assertEqual((articles, status["count"], status["error"]), ([], 0, None))
 
+    def test_the_search_window_follows_the_requested_hours_up_to_the_api_limit(self):
+        self.response.read.return_value = b'{"meta":{"result_count":0}}'
+        for hours, start in [(48, "2026-12-27T08:00:00Z"), (168, "2026-12-22T09:00:00Z")]:
+            collect_x(["OpenAI"], "dummy", self.now, hours)
+            query = parse_qs(urlsplit(self.connection.request.call_args.args[1]).query)
+            self.assertEqual(query["start_time"], [start])
+            self.assertEqual(query["max_results"], ["25"])
+
+    def test_a_full_page_says_that_older_posts_were_not_read(self):
+        self.response.read.return_value = json.dumps({
+            "data": [{"author_id": "1", "id": str(i), "text": f"News {i}",
+                      "created_at": "2026-12-29T04:30:22.000Z"} for i in range(25)],
+            "includes": {"users": [{"id": "1", "username": "OpenAI"}]},
+            "meta": {"result_count": 25, "next_token": "more"},
+        }).encode()
+        _, status = collect_x(["OpenAI"], "dummy", self.now)
+        self.assertEqual((status["count"], status["error"]), (25, None))
+        self.assertIn("newest 25", status["note"])
+
     def test_api_failure_does_not_expose_secrets_or_retry(self):
         self.response.status = 401
         self.response.read.return_value = b'{"detail":"invalid Bearer fake-token"}'
@@ -139,3 +158,24 @@ class LocalXImportTest(unittest.TestCase):
             self.assertEqual(stories, [])
             self.assertTrue(status["error"])
             self.assertNotIn("private", str(status))
+
+    def test_the_post_id_decides_the_date_when_it_records_one(self):
+        # This ID and time come from an example in X's API documentation.
+        post = {"url": "https://x.com/OpenAI/status/1585047616894574596", "text": "News"}
+        for claimed in [{}, {"published_at": None}, {"published_at": "2026-12-29T07:59:00+00:00"}]:
+            with self.subTest(claimed=claimed):
+                stories, _ = import_x({"ok": True, "items": [{**post, **claimed}]}, ["OpenAI"])
+                self.assertEqual([s["published"] for s in stories], ["2022-10-25T23:16:15+00:00"])
+
+    def test_repeated_posts_count_once(self):
+        again = {**self.item, "url": "https://x.com/openai/status/123"}
+        stories, status = import_x({"ok": True, "items": [self.item, again]}, ["openai"])
+        self.assertEqual((len(stories), status["count"]), (1, 1))
+
+    def test_old_posts_and_silent_accounts_are_not_reported_as_coverage(self):
+        now = datetime(2026, 12, 31, 8, 0, tzinfo=timezone.utc)
+        for hours, count in [(24, 0), (72, 1)]:
+            stories, status = import_x({"ok": True, "items": [self.item]}, ["openai", "vasuman"], now, hours)
+            self.assertEqual((len(stories), status["count"], status["error"]), (count, count, None))
+            self.assertIn("@vasuman", status["note"])
+            self.assertEqual("@openai" in status["note"], count == 0)

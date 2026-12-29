@@ -35,9 +35,9 @@ def main():
             posts, status = collect_cited(pages, handles, now, args.hours,
                                           args.output.with_suffix('.x-cache.json'))
         elif args.x_import:
-            posts, status = import_x(_read_export(args.x_import), handles)
+            posts, status = import_x(_read_export(args.x_import), handles, now, args.hours)
         else:
-            posts, status = collect_x(handles, os.environ['X_BEARER_TOKEN'], now)
+            posts, status = collect_x(handles, os.environ['X_BEARER_TOKEN'], now, args.hours)
         articles.extend(posts)
         statuses.append(status)
     for status in statuses:
