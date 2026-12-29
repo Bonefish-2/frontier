@@ -84,7 +84,7 @@ def _stories(result, allowed, start, now):
 def _story(author, post_id, text, date):
     title, summary = text, ""
     if len(text) > 110:
-        end = re.search(r"(?<=[.!?]) ", text[:111])
+        end = re.search(r"(?<=.{19}[.!?]) ", text[:111])
         cut = end.start() if end else max(0, text.rfind(" ", 0, 110)) or 110
         title, summary = text[:cut], text[cut:].lstrip()[:300]
     return {

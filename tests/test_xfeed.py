@@ -167,6 +167,11 @@ class LocalXImportTest(unittest.TestCase):
                 stories, _ = import_x({"ok": True, "items": [{**post, **claimed}]}, ["OpenAI"])
                 self.assertEqual([s["published"] for s in stories], ["2022-10-25T23:16:15+00:00"])
 
+    def test_a_very_short_opening_is_not_used_alone_as_the_headline(self):
+        text = "Story time! We moved our agents to a smaller model. " + "Details. " * 12
+        stories, _ = import_x({"ok": True, "items": [{**self.item, "text": text}]}, ["openai"])
+        self.assertEqual(stories[0]["title"], "Story time! We moved our agents to a smaller model.")
+
     def test_repeated_posts_count_once(self):
         again = {**self.item, "url": "https://x.com/openai/status/123"}
         stories, status = import_x({"ok": True, "items": [self.item, again]}, ["openai"])
