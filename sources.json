@@ -1,0 +1,16 @@
+[
+  {"name":"Ben’s Bites","category":"Newsletters","url":"https://www.bensbites.com/feed"},
+  {"name":"TechCrunch","category":"News","url":"https://techcrunch.com/category/artificial-intelligence/feed/"},
+  {"name":"The Guardian","category":"News","url":"https://www.theguardian.com/technology/artificialintelligenceai/rss"},
+  {"name":"The Verge","category":"News","url":"https://www.theverge.com/rss/ai-artificial-intelligence/index.xml"},
+  {"name":"The Decoder","category":"News","url":"https://the-decoder.com/feed/"},
+  {"name":"Analytics India Magazine","category":"News","url":"https://analyticsindiamag.com/feed/"},
+  {"name":"Latent Space","category":"Newsletters","url":"https://www.latent.space/feed"},
+  {"name":"The Rundown AI","category":"Newsletters","url":"https://www.therundown.ai/feed"},
+  {"name":"Import AI","category":"Newsletters","url":"https://importai.substack.com/feed"},
+  {"name":"OpenAI","category":"Labs","url":"https://openai.com/news/rss.xml"},
+  {"name":"Google AI","category":"Labs","url":"https://blog.google/technology/ai/rss/"},
+  {"name":"Microsoft Research","category":"Research","url":"https://www.microsoft.com/en-us/research/feed/"},
+  {"name":"Hugging Face","category":"Research","url":"https://huggingface.co/blog/feed.xml"},
+  {"name":"MIT News","category":"Research","url":"https://news.mit.edu/rss/topic/artificial-intelligence2"}
+]

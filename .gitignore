@@ -1,0 +1,10 @@
+build/
+*.archive.json
+__pycache__/
+*.pyc
+.env*
+.DS_Store
+.venv/
+
+posts.json
+imports/
