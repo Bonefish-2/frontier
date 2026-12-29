@@ -26,7 +26,7 @@ function bookmark(s, i) {
 }
 function sourcesView() {
   const x = issue.sources.find(s => s.category === 'X');
-  const status = x ? x.error || x.count + ' posts imported' : 'Watchlist only · No posts imported';
+  const status = x ? x.error || x.count + ' posts imported' + (x.note ? '. ' + x.note : '') : 'Watchlist only · No posts imported';
   return `<div class="columns"><section>
     <h2>Feed status</h2>
     <p>Counts include all dated entries in the latest feed, before filtering.</p>

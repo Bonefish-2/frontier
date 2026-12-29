@@ -1,5 +1,6 @@
 build/
 *.archive.json
+*.x-cache.json
 __pycache__/
 *.pyc
 .env*

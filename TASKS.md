@@ -4,7 +4,7 @@
 
 - Generate a manual 24-hour edition from RSS and Atom feeds.
 - Open a standalone reader with filters, search, an archive and local bookmarks.
-- Follow a configurable X watchlist through links, local imports or opt-in official API search.
+- Follow a configurable X watchlist through links, posts cited by feeds, local imports or opt-in official API search.
 
 ## Candidate improvements
 
