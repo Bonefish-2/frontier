@@ -1,4 +1,8 @@
-"""Import local Agent Reach results or read one paid X Recent Search page.
+"""Read X posts from three sources: posts that feeds cite, a local export, or one paid search page.
+
+Cited posts are free and need no account. They are read through X's public embed API, which returns
+the author and text of a known post but cannot list an account's posts.
+See https://docs.x.com/x-for-websites/oembed-api
 
 The paid connector is capped at 25 posts across up to 20 handles.
 
@@ -6,6 +10,7 @@ The caller supplies an app bearer token and an aware current timestamp.
 No retries, pagination or redirects. See https://docs.x.com/x-api/posts/search-recent-posts
 """
 
+import html
 import http.client
 import json
 import re
@@ -111,3 +116,99 @@ def import_x(data: dict, handles: list[str]) -> tuple[list[dict], dict]:
         except (TypeError, KeyError, ValueError, AttributeError, OverflowError):
             continue
     return stories, {**status, "count": len(stories)}
+
+
+_CITED = re.compile(rb"https?://(?:www\.|mobile\.)?(?:x|twitter)\.com/([A-Za-z0-9_]{1,15})/status/([0-9]{1,19})(?![0-9])")
+_MAX_CITED = 50
+
+
+def collect_cited(pages, handles, now, hours=24, cache=None):
+    """Read recent watchlist posts that the given feed documents (bytes) link to.
+
+    An account no feed mentions is reported in the status note: its silence proves nothing.
+    `cache` is an optional path that keeps posts already read between runs.
+    """
+    status = {"name": "X", "category": "X", "count": 0, "error": None}
+    if not _valid_handles(handles):
+        return [], {**status, "error": "Choose valid X handles."}
+    if not pages:
+        return [], {**status, "error": "No feed was available to search for X posts."}
+    allowed = {h.removeprefix("@").lower() for h in handles}
+    links = {}
+    for page in pages:
+        for name, post_id in _CITED.findall(page):
+            made = _made(post_id)
+            if name.decode().lower() in allowed and made and now - timedelta(hours=hours) < made <= now:
+                links[post_id.decode()] = name.decode()
+    newest = sorted(links, key=int, reverse=True)[:_MAX_CITED]
+    known = _load(cache)
+    posts, failures = {i: known[i] for i in newest if i in known}, 0
+    wanted = [i for i in newest if i not in known]
+    if wanted:
+        with closing(http.client.HTTPSConnection("publish.x.com", timeout=10)) as client:
+            for post_id in wanted:
+                try:
+                    posts[post_id] = _embedded(client, links[post_id], post_id)
+                except (OSError, http.client.HTTPException, ValueError, KeyError, TypeError, AttributeError):
+                    client.close()
+                    failures += 1
+                    if failures == 3:
+                        break
+    _save(cache, posts)
+    stories = [_story(post["author"], post_id, post["text"], _made(post_id))
+               for post_id, post in posts.items() if post["author"].lower() in allowed and post["text"]]
+    if failures and not posts:
+        return [], {**status, "error": "Could not read posts from X's embed service."}
+    unread = len(links) - len(posts)
+    notes = [f"{unread} cited post{'s' * (unread > 1)} could not be read."] if unread else []
+    seen = {story["source"][1:].lower() for story in stories}
+    missing = ["@" + h.removeprefix("@") for h in handles if h.removeprefix("@").lower() not in seen]
+    if missing:
+        names = ", ".join(missing[:5]) + (f" and {len(missing) - 5} more" if len(missing) > 5 else "")
+        notes.append(f"No cited post found for {names}. They may have posted.")
+    return stories, {**status, "count": len(stories), **({"note": " ".join(notes)} if notes else {})}
+
+
+def _made(post_id):
+    """When a post was created, which its ID records. None for IDs from before November 2010."""
+    if int(post_id) < 30_000_000_000:
+        return None
+    return datetime.fromtimestamp(((int(post_id) >> 22) + 1288834974657) // 1000, timezone.utc)
+
+
+def _embedded(client, name, post_id):
+    """The real author and plain text of a post. The text is empty for posts a brief should skip."""
+    query = urlencode({"url": f"https://x.com/{name}/status/{post_id}",
+                       "omit_script": 1, "dnt": "true", "hide_thread": 1})
+    client.request("GET", f"/oembed?{query}")
+    response = client.getresponse()
+    body = response.read(200_000)
+    if response.status == 404:
+        return {"author": name, "text": ""}  # deleted
+    if response.status != 200:
+        raise ValueError("Embed service refused the request")
+    post = json.loads(body)
+    text = re.search(r"(?s)<p[^>]*>(.*?)</p>", post["html"])[1]
+    text = html.unescape(re.sub(r"<[^>]+>", "", re.sub(r"<br\s*/?>", " ", text)))
+    text = " ".join(re.sub(r"(?:https?://t\.co|pic\.(?:twitter|x)\.com)/\w+", "", text).split())
+    reply = 'data-conversation="none"' in post["html"].split(">", 1)[0]
+    if reply or text.startswith("RT @"):
+        text = ""
+    return {"author": post["author_url"].rsplit("/", 1)[-1], "text": text}
+
+
+def _load(cache):
+    try:
+        posts = json.loads(cache.read_text(encoding="utf-8"))
+        return {i: p for i, p in posts.items() if isinstance(p["author"], str) and isinstance(p["text"], str)}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return {}
+
+
+def _save(cache, posts):
+    if cache and posts:
+        try:
+            cache.parent.mkdir(parents=True, exist_ok=True)
+            cache.write_text(json.dumps(posts), encoding="utf-8")
+        except OSError:
+            pass  # The cache only saves requests.

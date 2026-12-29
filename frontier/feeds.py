@@ -159,11 +159,13 @@ def _download(url):
     return bytes(data)
 
 
-def _read(source):
+def _read(source, pages):
     status = {"name": source["name"], "category": source["category"],
               "count": 0, "error": None}
     try:
-        articles = parse_feed(_download(source["url"]), source)
+        page = _download(source["url"])
+        articles = parse_feed(page, source)
+        pages.append(page)
         status["count"] = len(articles)
         return articles, status
     except _SourceError as exc:
@@ -176,11 +178,15 @@ def _read(source):
     return [], status
 
 
-def collect(sources):
-    """Fetch concurrently and retain catalog order, including failed publishers."""
+def collect(sources, pages=None):
+    """Fetch concurrently and retain catalog order, including failed publishers.
+
+    Pass a list as `pages` to also receive each readable feed document as bytes.
+    """
+    pages = [] if pages is None else pages
     articles, statuses = [], []
     with ThreadPoolExecutor(max_workers=6) as pool:
-        for batch, status in pool.map(_read, sources):
+        for batch, status in pool.map(lambda source: _read(source, pages), sources):
             articles.extend(batch)
             statuses.append(status)
     return articles, statuses
